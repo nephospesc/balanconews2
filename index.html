@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b5cab"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Balanço HOSPESC">
 <title>HOSPESC · Balanço hídrico + NEWS2</title>
 <style>
 :root{--bg:#f2f6fa;--card:#fff;--tx:#14263a;--mu:#5b6b7b;--pr:#0b5cab;--bd:#d6e0ea;--g:#1e8e3e;--y:#c98f00;--o:#ef7d00;--r:#d32f2f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -41,6 +42,9 @@ const SETORES=['SALA VERMELHA PS','SALA AMARELA PS','ESTABILIZAÇÃO PS','POLTRO
 const TURNOS=[['Diurno (07–19)',7,19],['Noturno (19–07)',19,7]];
 let S={p:[]},SRV=[],V={v:'home',id:null,f:'Todos'},PEND=0,MODE='conectando…',LOADING=0,SENDING=0,LASTH='',RT=0;
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let WIFI=lsGet('wifi')!=='0',VER='',NEWV='';
+function canNet(){if(!WIFI)return true;const c=typeof navigator!=='undefined'&&navigator.connection;return !(c&&c.type==='cellular')}
+function setWifi(v){WIFI=v;lsSet('wifi',v?'1':'0');pump();tick()}
 const jp=(k,d)=>{try{return JSON.parse(lsGet(k)||d)}catch(e){return JSON.parse(d)}};
 let Q=jp('fila','[]'),DR=jp('rasc','{}');SRV=jp('cache','[]');let TOK=lsGet('tok')||'',USR=jp('usr','null');
 const saveQ=()=>lsSet('fila',JSON.stringify(Q)),saveDR=()=>lsSet('rasc',JSON.stringify(DR));
@@ -54,13 +58,13 @@ function renderX(t){const c=$('x_'+t);if(!c)return;c.innerHTML=XT[t].map((x,i)=>
 function addX(t){XT[t].push({nome:'',ml:''});sx();renderX(t);const c=$('x_'+t).querySelector('.row:last-child input');if(c)c.focus()}
 function rmX(t,i){XT[t].splice(i,1);sx();renderX(t)}
 function msg(t,c){cl();modal(c||'#d32f2f','Aviso',`<p style="white-space:pre-wrap">${String(t).replace(/</g,'&lt;')}</p><button class="p" style="width:100%" onclick="cl()">OK</button>`)}
-const st=()=>Q.length?(Q[0].by&&USR&&Q[0].by!==USR.registro?'⚠ pendências de outro profissional neste aparelho':`⏳ ${Q.length} pendente(s) · envio automático`):MODE;
+const st=()=>!canNet()?'📶 aguardando Wi-Fi'+(Q.length?` · ${Q.length} pendente(s)`:''):Q.length?(Q[0].by&&USR&&Q[0].by!==USR.registro?'⚠ pendências de outro profissional neste aparelho':`⏳ ${Q.length} pendente(s) · envio automático`):MODE;
 /* rascunho: o que foi digitado fica guardado no aparelho até ser registrado */
 function onDraft(e){const el=e.target;if(V.v=='pt'&&el.id&&$('app').contains(el)){(DR[V.id]=DR[V.id]||{})[el.id]=el.value;saveDR()}}
 document.addEventListener('input',onDraft);document.addEventListener('change',onDraft);
 function clearDraft(pid,test){const d=DR[pid];if(!d)return;Object.keys(d).forEach(k=>{if(test(k))delete d[k]});saveDR()}
 /* servidor */
-async function api(fn,args){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),30000);
+async function api(fn,args){if(!canNet()){const x=new Error('aguardando Wi-Fi');x.net=1;x.wifi=1;throw x}const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),30000);
  try{let r;try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args,t:TOK}),signal:ac.signal})}catch(e){const x=new Error('sem conexão');x.net=1;throw x}
   let j;try{j=await r.json()}catch(e){const x=new Error('resposta inválida do servidor');x.net=1;throw x}
   if(!j.ok){const x=new Error(String(j.error||'Erro').replace(/^AUTH:\s*/,''));if(/^AUTH:/.test(j.error))x.auth=1;throw x}return j.data}finally{clearTimeout(tm)}}
@@ -70,7 +74,7 @@ async function pump(){if(SENDING||!Q.length||!TOK)return;SENDING=1;
  while(Q.length){const o=Q[0];
   if(o.by&&USR&&o.by!==USR.registro){SENDING=0;MODE='pendências de outro profissional';rebuild();return}
   try{await api(o.fn,o.args);Q.shift();saveQ()}
-  catch(e){if(e.auth){SENDING=0;authLost();return}if(e.net){SENDING=0;MODE='sem conexão';rebuild();clearTimeout(RT);RT=setTimeout(pump,8000);return}
+  catch(e){if(e.auth){SENDING=0;authLost();return}if(e.net){SENDING=0;MODE=e.wifi?'aguardando Wi-Fi':'sem conexão';rebuild();clearTimeout(RT);RT=setTimeout(pump,8000);return}
    Q.shift();saveQ();rebuild(1);msg('Um registro não pôde ser salvo no servidor: '+e.message)}}
  SENDING=0;load()}
 function mkV(o,old){const x=o.x,full=[x.t,x.fr,x.fc,x.pas,x.sp].every(v=>v!=null),r=full?news(x):null;
@@ -80,6 +84,7 @@ function applyOp(P,o){const p=P.find(q=>q.id==o.pid);
  if(!p)return;
  if(o.op=='setS')p.setor=o.a.setor;
  else if(o.op=='delP')P.splice(P.indexOf(p),1);
+ else if(o.op=='editI')p.ini=o.a.ini;
  else if(o.op=='addV'){if(!p.vit.some(r=>r.rid==o.rid))p.vit.push(mkV(o))}
  else if(o.op=='updV'){const r=p.vit.find(r=>r.rid==o.rid);if(r)Object.assign(r,mkV(o,r))}
  else if(o.op=='delV')p.vit=p.vit.filter(r=>r.rid!=o.rid);
@@ -91,12 +96,14 @@ function rebuild(f){const P=JSON.parse(JSON.stringify(SRV));Q.forEach(o=>applyOp
 function load(){if(API.indexOf('COLE')==0){$('app').innerHTML='<div class="card"><b>Falta configurar o link do servidor.</b><p class="mu">Edite o arquivo index.html no GitHub e troque COLE_AQUI_O_LINK_DO_SERVIDOR pelo link /exec do Apps Script.</p></div>';return}
  if(!TOK){if(!$('lg_box'))R();return}
  if(LOADING||SENDING)return;LOADING=1;
- api('getAll',[]).then(d=>{LOADING=0;SRV=d;lsSet('cache',JSON.stringify(d));MODE='sincronizado '+now();rebuild()}).catch(e=>{LOADING=0;if(e.auth){authLost();return}MODE='sem conexão';rebuild()})}
+ api('getAll',[]).then(d=>{LOADING=0;if(NEWV){VER=NEWV;NEWV=''}SRV=d;lsSet('cache',JSON.stringify(d));MODE='sincronizado '+now();rebuild()}).catch(e=>{LOADING=0;if(e.auth){authLost();return}MODE=e.wifi?'aguardando Wi-Fi':'sem conexão';rebuild()})}
+function tick(){if(!TOK||LOADING||SENDING||Q.length)return;
+ api('getVersao',[]).then(v=>{if(v!==VER){NEWV=v;load()}else{MODE='sincronizado '+now();rebuild()}}).catch(e=>{if(e.auth)authLost();else{MODE=e.wifi?'aguardando Wi-Fi':'sem conexão';rebuild()}})}
 function soft(){const a=document.activeElement;if($('ov')||(a&&$('app').contains(a)&&/INPUT|SELECT/.test(a.tagName))){PEND=1;return}R()}
 document.addEventListener('focusout',()=>setTimeout(()=>{const a=document.activeElement;if(PEND&&!$('ov')&&!(a&&/INPUT|SELECT/.test(a.tagName))){PEND=0;R()}},50));
-setInterval(()=>{if(!document.hidden&&!Q.length)load()},15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();pump()}});
-window.addEventListener('online',pump);
+setInterval(()=>{if(!document.hidden)tick()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();pump()}});
+window.addEventListener('online',()=>{pump();tick()});
 function news(x){const P={};
  P.FR=x.fr<=8?3:x.fr<=11?1:x.fr<=20?0:x.fr<=24?2:3;
  if(x.esc==2){const o=x.o2;P.SpO2=x.sp<=83?3:x.sp<=85?2:x.sp<=87?1:x.sp<=92?0:!o?0:x.sp<=94?1:x.sp<=96?2:3}
@@ -123,17 +130,16 @@ function badge(p){const v=(p.vit||[]).filter(x=>x.tot!=null).pop();if(!v)return'
 
 function home(a){$('ttl').innerHTML=`Balanço hídrico + NEWS2<small>HOSPESC · CM · ● ${st()}</small>`;
  const L=S.p.filter(p=>V.f=='Todos'||p.setor==V.f);
- a.innerHTML=`<div class="row mu" style="margin-bottom:8px"><span class="sp">👤 ${esc(USR?USR.nome:'')} · ${esc(USR?USR.registro:'')}</span>${USR&&USR.perfil=='admin'?'<button onclick="adm()">Usuários</button><button onclick="aud()">Auditoria</button>':''}<button onclick="logout()">Sair</button></div><div class="row" style="margin-bottom:10px"><select onchange="V.f=this.value;R()" style="flex:1">${['Todos',...SETORES].map(s=>`<option ${s==V.f?'selected':''}>${s}</option>`).join('')}</select><button class="p" onclick="addP()">+ Paciente</button><button onclick="prt()">🖨 Turno</button></div>`+
+ a.innerHTML=`<div class="row mu" style="margin-bottom:8px"><span class="sp">👤 ${esc(USR?USR.nome:'')} · ${esc(USR?USR.registro:'')}</span>${USR&&USR.perfil=='admin'?'<button onclick="adm()">Usuários</button><button onclick="aud()">Auditoria</button>':''}<button onclick="minhaSenha()">Senha</button><button onclick="logout()">Sair</button></div><div class="row" style="margin-bottom:10px"><select onchange="V.f=this.value;R()" style="flex:1">${['Todos',...SETORES].map(s=>`<option ${s==V.f?'selected':''}>${s}</option>`).join('')}</select><button class="p" onclick="addP()">+ Paciente</button><button onclick="prt()">🖨 Turno</button></div>`+
  (L.length?L.map(p=>`<div class="card pt" onclick="go('pt','${p.id}')"><div class="sp"><div class="ini">${p.ini}</div><div class="mu">Leito ${p.leito} · ${p.setor}</div></div>${badge(p)}</div>`).join(''):'<p class="mu">Nenhum paciente neste setor. Toque em “+ Paciente”.</p>')+
- `<p class="mu">${SH?'Dados compartilhados com a equipe convidada. ':'Dados só neste aparelho. '}Use apenas iniciais. Não substitui o julgamento clínico nem o prontuário. (versão 24/11-g)</p>`}
+ `<p class="mu">${SH?'Dados compartilhados com a equipe convidada. ':'Dados só neste aparelho. '}Use apenas iniciais. Não substitui o julgamento clínico nem o prontuário. (versão 09/12-j)</p><label class="mu" style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" ${WIFI?'checked':''} onchange="setWifi(this.checked)"> Usar apenas Wi-Fi (quando o aparelho informar o tipo de rede)</label>`}
 function modal(c,t,h){const d=document.createElement('div');d.className='ov';d.id='ov';d.innerHTML=`<div class="md"><div class="h" style="background:${c}">${t}</div><div class="c">${h}</div></div>`;document.body.appendChild(d)}
 function cl(){const o=$('ov');if(o)o.remove();if(PEND){PEND=0;R()}}
-function addP(){modal('#0b5cab','Novo paciente',`<div class="grid"><div><label>Iniciais</label><input id="ni" maxlength="5" placeholder="M.S.A."></div><div><label>Leito</label><input id="nl"></div></div><label style="margin-top:8px">Setor</label><select id="ns">${SETORES.map(s=>`<option>${s}</option>`).join('')}</select><div class="row" style="margin-top:12px"><button class="sp" onclick="cl()">Cancelar</button><button class="p sp" onclick="sv()">Salvar</button></div>`)}
 function detail(a){const p=pt();XT=(DR[p.id]||{}).XT||{E:[],S:[]};$('ttl').innerHTML=`${p.ini} · Leito ${p.leito}<small>${p.setor} · ● ${st()}</small>`;
  const f=(i,l,ph)=>`<div><label>${l}</label><input id="${i}" type="number" step="any" inputmode="decimal" placeholder="${ph||''}"></div>`;
  const I=[['oral','Oral/medic.'],['sng','SNG/SNE'],['soro','Soro'],['mev','Medic. EV'],['sang','Sangue/deriv.']],E=[['diu','Diurese'],['dren','Drenagem gást.'],['fez','Fezes'],['vom','Vômitos'],['drn','Dreno']];
  const bal=p.bal||[],vit=p.vit||[],sum=k=>bal.reduce((s,b)=>s+(b[k]||0),0),inf=sum('inf'),eli=sum('eli');
- a.innerHTML=`<div class="card row"><span class="mu">Setor</span><select onchange="chS(this.value)" class="sp">${(SETORES.includes(p.setor)?SETORES:[p.setor,...SETORES]).map(s=>`<option ${s==p.setor?'selected':''}>${s}</option>`).join('')}</select>${badge(p)}</div>
+ a.innerHTML=`<div class="card" id="idbox"></div><div class="card row"><span class="mu">Setor</span><select onchange="chS(this.value)" class="sp">${(SETORES.includes(p.setor)?SETORES:[p.setor,...SETORES]).map(s=>`<option ${s==p.setor?'selected':''}>${s}</option>`).join('')}</select>${badge(p)}</div>
  <div class="card"><h2>Registrar sinais vitais</h2><div class="grid">${f('t','Temp °C','36.5')}${f('fr','FR irpm')}${f('fc','FC bpm')}${f('pas','PAS')}${f('pad','PAD')}${f('sp','SpO₂ %')}${f('hgt','HGT mg/dL')}</div>
  <div class="grid" style="margin-top:8px"><div><label>O₂ suplementar</label><select id="o2"><option value="0">Ar ambiente</option><option value="1">Em uso de O₂</option></select></div><div><label>Escala SpO₂</label><select id="esc"><option value="1">1 (padrão)</option><option value="2">2 (hipercapnia)</option></select></div><div><label>Consciência</label><select id="cv"><option value="0">Alerta</option><option value="1">Confuso/Voz/Dor/Não resp.</option></select></div><div><label>Rubrica</label><input id="rub" maxlength="8" value="${esc(rubDef())}"></div></div>
  <button class="p" style="width:100%;margin-top:10px" onclick="regV()">Registrar sinais vitais</button><p class="mu" style="margin:6px 0 0">Registre o que foi aferido. O NEWS2 só é calculado quando T, FR, FC, PAS e SpO₂ estiverem preenchidos.</p></div>
@@ -143,22 +149,39 @@ function detail(a){const p=pt();XT=(DR[p.id]||{}).XT||{E:[],S:[]};$('ttl').inner
  <div class="tot"><div>Infundido<b>${inf}</b></div><div>Eliminado<b>${eli}</b></div><div>Diurese<b>${sum('diu')}</b></div><div>Balanço<b>${inf-eli>0?'+':''}${inf-eli}</b></div></div>
  ${bal.length?`<div class="scroll" style="margin-top:8px"><table><tr><th>Hora</th><th>Infund.</th><th>Elim.</th><th>Diurese</th><th>Parcial</th><th>Outros</th><th></th></tr>${bal.slice().reverse().map(b=>`<tr><td>${b.h}${b.pend?' ⏳':''}${b.ed?' ✎':''}</td><td>${b.inf}</td><td>${b.eli}</td><td>${b.diu||0}</td><td>${b.inf-b.eli}</td><td style="white-space:normal;text-align:left">${(b.itens||[]).map(i=>(i.t=='E'?'+':'−')+i.ml+' '+esc(i.nome)).join('; ')}</td><td>${b.rid?`<button onclick="editB('${b.rid}')" title="Editar" style="padding:3px 8px">✏️</button>`:''}</td></tr>`).join('')}</table></div>`:''}</div>
  <button class="p" onclick="prt('${p.id}')" style="width:100%;margin-bottom:8px">🖨 Imprimir folha deste paciente (prontuário)</button><button onclick="alta()" style="width:100%">Dar saída: alta / transferência</button>`;
- window._I=I;window._E=E;renderX('E');renderX('S');const d=DR[p.id]||{};Object.keys(d).forEach(k=>{if(k!='XT'){const el=$(k);if(el&&a.contains(el))el.value=d[k]}})}
+ window._I=I;window._E=E;renderX('E');renderX('S');const d=DR[p.id]||{};Object.keys(d).forEach(k=>{if(k!='XT'){const el=$(k);if(el&&a.contains(el))el.value=d[k]}});showIdent(p)}
 function alta(){const p=pt();modal('#5b6b7b','Saída do paciente',`<p><b>${p.ini} · Leito ${p.leito} · ${p.setor}</b></p><label>Motivo</label><select id="mo"><option>Alta</option><option>Transferência</option><option>Remoção (cadastro errado)</option></select><label style="margin-top:8px">Destino (opcional, para transferência)</label><input id="dst" maxlength="60" placeholder="Ex.: outro hospital, UTI, enfermaria"><p class="mu">O paciente sai da lista para toda a equipe. O histórico fica guardado na planilha. Para mudar de setor dentro do hospital, use o seletor de setor no topo.</p><div class="row"><button class="sp" onclick="cl()">Cancelar</button><button class="p sp" onclick="del()">Confirmar saída</button></div>`)}
 let LMODE='in';
 const me=()=>USR?USR.nome+' · '+USR.registro:'';
 const rubDef=()=>USR?USR.nome.split(' ').filter(Boolean).map(w=>w[0]).join('').slice(0,8):'';
 function loginView(msg){$('back').style.display='none';$('ttl').innerHTML='Acesso profissional<small>HOSPESC · CM</small>';
  const inp=(id,l,t,ph,ac)=>`<label style="margin-top:8px">${l}</label><input id="${id}" type="${t||'text'}" placeholder="${ph||''}" autocomplete="${ac||'off'}">`;
- $('app').innerHTML=`<div class="card" id="lg_box"><div class="row" style="margin-bottom:8px"><button class="sp ${LMODE=='in'?'p':''}" onclick="LMODE='in';loginView()">Entrar</button><button class="sp ${LMODE=='reg'?'p':''}" onclick="LMODE='reg';loginView()">Primeiro acesso</button></div>`+
- (LMODE=='in'?`${inp('lg_reg','Registro no conselho (ex.: COREN-RN 123456)','text','COREN-RN 123456','username')}${inp('lg_pw','Senha','password','','current-password')}<button class="p" style="width:100%;margin-top:12px" id="lg_btn" onclick="doLogin()">Entrar</button>`
- :`<p class="mu">Crie sua senha de acesso. Informe o nome completo e o registro no conselho profissional (COREN, CRM etc.). Seu nome e registro ficam gravados em cada lançamento e alteração.</p>${inp('rg_nome','Nome completo','text','','name')}${inp('rg_reg','Registro no conselho (ex.: COREN-RN 123456)','text','','off')}${inp('rg_pw','Crie uma senha (mínimo 8 caracteres)','password','','new-password')}${inp('rg_pw2','Repita a senha','password','','new-password')}<button class="p" style="width:100%;margin-top:12px" id="lg_btn" onclick="doReg()">Criar acesso</button>`)+
- `<p id="lg_msg" style="color:var(--r);margin:10px 0 0">${esc(msg||'')}</p></div>`}
+ const tab=(m,t)=>`<button class="sp ${LMODE==m?'p':''}" onclick="LMODE='${m}';loginView()">${t}</button>`;
+ let body='';
+ if(LMODE=='in')body=`${inp('lg_reg','Registro no conselho (ex.: COREN-RN 123456)','text','COREN-RN 123456','username')}${inp('lg_pw','Senha','password','','current-password')}<button class="p" style="width:100%;margin-top:12px" id="lg_btn" onclick="doLogin()">Entrar</button><p class="mu" style="margin:10px 0 0"><a href="#" onclick="LMODE='forgot';loginView();return false" style="color:var(--pr)">Esqueci minha senha ou meu login</a></p>`;
+ else if(LMODE=='reg')body=`<p class="mu">Crie sua senha de acesso. Informe o nome completo e o registro no conselho profissional (COREN, CRM etc.). Seu nome e registro ficam gravados em cada lançamento e alteração.</p>${inp('rg_nome','Nome completo','text','','name')}${inp('rg_reg','Registro no conselho (ex.: COREN-RN 123456)','text','','off')}${inp('rg_pw','Crie uma senha (mínimo 8 caracteres)','password','','new-password')}${inp('rg_pw2','Repita a senha','password','','new-password')}<button class="p" style="width:100%;margin-top:12px" id="lg_btn" onclick="doReg()">Criar acesso</button>`;
+ else body=`<b>Esqueci minha senha</b><p class="mu">Informe o nome completo e o registro cadastrados. O pedido vai para a coordenação, que gera uma senha temporária e entrega a você. No primeiro acesso você cria uma nova senha.</p>${inp('fg_nome','Nome completo','text','','name')}${inp('fg_reg','Registro no conselho','text','','off')}<button class="p" style="width:100%;margin-top:10px" id="fg_btn" onclick="doForgot()">Pedir nova senha</button><hr style="margin:16px 0;border:0;border-top:1px solid var(--bd)"><b>Esqueci meu login</b><p class="mu">O login é o seu registro no conselho. Informe o nome completo para ver uma dica do registro cadastrado.</p>${inp('lm_nome','Nome completo','text','','name')}<button style="width:100%;margin-top:10px" onclick="doLembrar()">Ver dica do login</button>`;
+ $('app').innerHTML=`<div class="card" id="lg_box"><div class="row" style="margin-bottom:8px">${tab('in','Entrar')}${tab('reg','Primeiro acesso')}${tab('forgot','Esqueci')}</div>${body}<p id="lg_msg" style="color:var(--r);margin:10px 0 0">${esc(msg||'')}</p></div>`}
 const lgMsg=(t,ok)=>{const e=$('lg_msg');if(e){e.style.color=ok?'var(--g)':'var(--r)';e.textContent=t}};
+let TMP=null;
+function finishLogin(r){TOK=r.token;USR={nome:r.nome,registro:r.registro,perfil:r.perfil};lsSet('tok',TOK);lsSet('usr',JSON.stringify(USR));MODE='conectando…';TMP=null;R();load();pump()}
 function doLogin(reg,pw){reg=reg||$('lg_reg').value.trim();pw=pw||$('lg_pw').value;if(!reg||!pw){lgMsg('Informe o registro e a senha.');return}
  const b=$('lg_btn');if(b){b.disabled=true;b.textContent='Entrando…'}
- api('login',[reg,pw]).then(r=>{TOK=r.token;USR={nome:r.nome,registro:r.registro,perfil:r.perfil};lsSet('tok',TOK);lsSet('usr',JSON.stringify(USR));MODE='conectando…';R();load();pump()})
- .catch(e=>{lgMsg(e.net?'Sem conexão com o servidor. Tente de novo.':e.message);const b=$('lg_btn');if(b){b.disabled=false;b.textContent='Entrar'}})}
+ api('login',[reg,pw]).then(r=>{if(r.trocar){TMP={token:r.token,r,atual:pw};trocarView();return}finishLogin(r)})
+ .catch(e=>{lgMsg(e.net?(e.wifi?'Sem Wi-Fi no momento. Conecte-se ao Wi-Fi e tente de novo.':'Sem conexão com o servidor. Tente de novo.'):e.message);const b=$('lg_btn');if(b){b.disabled=false;b.textContent='Entrar'}})}
+function trocarView(msg){$('back').style.display='none';$('ttl').innerHTML='Criar nova senha<small>HOSPESC · CM</small>';
+ $('app').innerHTML=`<div class="card" id="lg_box"><p class="mu">Você entrou com uma senha temporária. Crie agora a sua senha pessoal (mínimo 8 caracteres).</p><label style="margin-top:8px">Nova senha</label><input id="tr_pw" type="password" autocomplete="new-password"><label style="margin-top:8px">Repita a nova senha</label><input id="tr_pw2" type="password" autocomplete="new-password"><button class="p" style="width:100%;margin-top:12px" id="tr_btn" onclick="doTroca()">Salvar nova senha</button><p id="lg_msg" style="color:var(--r);margin:10px 0 0">${esc(msg||'')}</p></div>`}
+function doTroca(){const p1=$('tr_pw').value,p2=$('tr_pw2').value;if(p1.length<8){lgMsg('A senha precisa ter pelo menos 8 caracteres.');return}if(p1!==p2){lgMsg('As senhas não conferem.');return}
+ const b=$('tr_btn');b.disabled=true;b.textContent='Salvando…';TOK=TMP.token;
+ api('trocarSenha',[TMP.atual,p1]).then(r=>finishLogin(r)).catch(e=>{TOK='';b.disabled=false;b.textContent='Salvar nova senha';lgMsg(e.message)})}
+function doForgot(){const nome=$('fg_nome').value.trim(),reg=$('fg_reg').value.trim();if(nome.split(' ').filter(w=>w.length>=2).length<2||!reg){lgMsg('Informe o nome completo e o registro.');return}
+ const b=$('fg_btn');b.disabled=true;
+ api('esqueciSenha',[nome,reg]).then(()=>{b.disabled=false;lgMsg('Pedido enviado. Procure a coordenação para receber a senha temporária. Se os dados não conferirem, nenhum pedido é registrado.',1)}).catch(e=>{b.disabled=false;lgMsg(e.net?'Sem conexão com o servidor.':e.message)})}
+function doLembrar(){const nome=$('lm_nome').value.trim();if(nome.split(' ').filter(w=>w.length>=2).length<2){lgMsg('Informe o nome completo.');return}
+ api('lembrarLogin',[nome]).then(r=>{if(r.dicas.length)lgMsg('Registro cadastrado: '+r.dicas.join(' ou ')+'. Use-o para entrar (maiúsculas e espaços não importam).',1);else lgMsg('Nenhum cadastro com esse nome. Confira a grafia ou faça o "Primeiro acesso".')}).catch(e=>lgMsg(e.net?'Sem conexão com o servidor.':e.message))}
+function minhaSenha(){modal('#0b5cab','Alterar minha senha',`<label>Senha atual</label><input id="ms_a" type="password" autocomplete="current-password"><label style="margin-top:8px">Nova senha (mínimo 8 caracteres)</label><input id="ms_n" type="password" autocomplete="new-password"><label style="margin-top:8px">Repita a nova senha</label><input id="ms_n2" type="password" autocomplete="new-password"><p id="ms_m" style="color:var(--r);margin:8px 0 0"></p><div class="row" style="margin-top:8px"><button class="sp" onclick="cl()">Cancelar</button><button class="p sp" onclick="salvaSenha()">Salvar</button></div>`)}
+function salvaSenha(){const a=$('ms_a').value,n1=$('ms_n').value,n2=$('ms_n2').value,m=t=>{$('ms_m').textContent=t};if(n1.length<8){m('A nova senha precisa ter pelo menos 8 caracteres.');return}if(n1!==n2){m('As senhas não conferem.');return}
+ api('trocarSenha',[a,n1]).then(r=>{TOK=r.token;lsSet('tok',TOK);msg('Senha alterada com sucesso.','#1e8e3e')}).catch(e=>m(e.message))}
 function doReg(){const nome=$('rg_nome').value.trim().replace(/\s+/g,' '),reg=$('rg_reg').value.trim(),p1=$('rg_pw').value,p2=$('rg_pw2').value;
  if(nome.split(' ').filter(w=>w.length>=2).length<2){lgMsg('Informe o nome completo (nome e sobrenome).');return}
  if(reg.replace(/[^A-Za-z0-9]/g,'').length<4||!/\d/.test(reg)){lgMsg('Informe o registro no conselho com o número (ex.: COREN-RN 123456).');return}
@@ -169,18 +192,47 @@ function doReg(){const nome=$('rg_nome').value.trim().replace(/\s+/g,' '),reg=$(
  .catch(e=>{lgMsg(e.net?'Sem conexão com o servidor.':e.message);b.disabled=false;b.textContent='Criar acesso'})}
 function authLost(){cl();TOK='';lsSet('tok','');loginView('Sessão expirada. Entre novamente. Registros pendentes continuam guardados neste aparelho.')}
 function logout(){if(Q.length){msg('Há registros ainda não enviados. Aguarde o envio (o cabeçalho deve ficar sem “pendente”) antes de sair.','#c98f00');return}
- TOK='';USR=null;SRV=[];S.p=[];DR={};lsSet('tok','');lsSet('usr','null');lsSet('cache','[]');saveDR();V={v:'home',id:null,f:'Todos'};LMODE='in';loginView()}
+ TOK='';USR=null;SRV=[];S.p=[];DR={};IDC={};lsSet('tok','');lsSet('usr','null');lsSet('cache','[]');saveDR();V={v:'home',id:null,f:'Todos'};LMODE='in';loginView()}
 function wide(){const m=document.querySelector('#ov .md');if(m)m.style.maxWidth='780px'}
 function adm(){modal('#0b5cab','Usuários','<p class="mu">Carregando…</p>');wide();
  api('listUsers',[]).then(u=>{const c=document.querySelector('#ov .c');if(!c)return;
-  c.innerHTML=`<div class="scroll"><table><tr><th>Nome</th><th>Registro</th><th>Situação</th><th>Último acesso</th><th></th></tr>${u.map(x=>{const eu=x.registro==USR.registro;return`<tr><td style="text-align:left;white-space:normal">${esc(x.nome)}</td><td>${esc(x.registro)}</td><td>${esc(x.status)}${x.perfil=='admin'?' (adm)':''}</td><td>${esc(x.ultimo)}</td><td>${eu?'':x.status=='ativo'?`<button onclick="admSet('${x.chave}','inativo')">Desativar</button>`:`<button class="p" onclick="admSet('${x.chave}','ativo')">${x.status=='pendente'?'Aprovar':'Reativar'}</button>`}</td></tr>`}).join('')}</table></div><button style="width:100%;margin-top:10px" onclick="cl()">Fechar</button>`}).catch(e=>msg(e.message))}
+  c.innerHTML=`<div class="scroll"><table><tr><th>Nome</th><th>Registro</th><th>Situação</th><th>Último acesso</th><th></th></tr>${u.map(x=>{const eu=x.registro==USR.registro;return`<tr><td style="text-align:left;white-space:normal">${esc(x.nome)}</td><td>${esc(x.registro)}</td><td style="white-space:normal">${esc(x.status)}${x.perfil=='admin'?' (adm)':''}${x.trocar=='pedido'?'<br><b style="color:var(--o)">⚠ pediu nova senha</b>':x.trocar=='sim'?'<br><span class="mu">senha temporária</span>':''}</td><td>${esc(x.ultimo)}</td><td style="white-space:normal">${eu?'':(x.status=='ativo'?`<button onclick="admSet('${x.chave}','inativo')">Desativar</button>`:`<button class="p" onclick="admSet('${x.chave}','ativo')">${x.status=='pendente'?'Aprovar':'Reativar'}</button>`)+` <button onclick="admReset('${x.chave}')">Nova senha</button>`}</td></tr>`}).join('')}</table></div><button style="width:100%;margin-top:10px" onclick="cl()">Fechar</button>`}).catch(e=>msg(e.message))}
+function admReset(ch){api('redefinirSenha',[ch]).then(r=>{cl();modal('#1e8e3e','Senha temporária gerada',`<p><b>${esc(r.nome)}</b></p><p style="font-size:24px;letter-spacing:3px;font-weight:700;margin:8px 0">${esc(r.senha)}</p><p class="mu">Entregue pessoalmente. No primeiro acesso a pessoa cria uma nova senha. Esta senha não será mostrada de novo.</p><button class="p" style="width:100%" onclick="cl()">OK</button>`)}).catch(e=>msg(e.message))}
 function admSet(ch,s){api('setUserStatus',[ch,s]).then(()=>{cl();adm()}).catch(e=>msg(e.message))}
 function aud(){modal('#0b5cab','Auditoria — últimas 60 alterações','<p class="mu">Carregando…</p>');wide();
  api('listAuditoria',[]).then(a=>{const c=document.querySelector('#ov .c');if(!c)return;
   c.innerHTML=`<div class="scroll"><table><tr><th>Quando</th><th>Profissional</th><th>Ação</th><th>Paciente</th><th>Antes → Depois</th></tr>${a.map(x=>`<tr><td>${esc(x.quando)}</td><td style="white-space:normal;text-align:left">${esc(x.usuario)}<br><span class="mu">${esc(x.registro)}</span></td><td style="white-space:normal;text-align:left">${esc(x.acao)}</td><td>${esc(x.paciente)}</td><td style="white-space:normal;text-align:left;font-size:11px">${esc(x.antes)}${x.antes&&x.depois?' → ':''}${esc(x.depois)}</td></tr>`).join('')}</table></div><p class="mu">O histórico completo fica na aba “Auditoria” da planilha.</p><button style="width:100%;margin-top:10px" onclick="cl()">Fechar</button>`}).catch(e=>msg(e.message))}
+let IDC={};
+const dig=s=>String(s||'').replace(/\D/g,'');
+function cpfOk(c){c=dig(c);if(c.length!=11||/^(\d)\1+$/.test(c))return false;let s=0,i;for(i=0;i<9;i++)s+=c[i]*(10-i);if(s*10%11%10!=c[9])return false;s=0;for(i=0;i<10;i++)s+=c[i]*(11-i);return s*10%11%10==c[10]}
+function cnsOk(c){c=dig(c);if(c.length!=15)return false;let s=0,i;if('12'.includes(c[0])){for(i=0;i<11;i++)s+=c[i]*(15-i);const r=s%11;let dv=r==0?0:11-r,res;if(dv==10){s+=2;dv=11-s%11;res=c.slice(0,11)+'001'+dv}else res=c.slice(0,11)+'000'+dv;return res==c}
+ if('789'.includes(c[0])){for(i=0;i<15;i++)s+=c[i]*(15-i);return s%11==0}return false}
+const fmtCpf=c=>{c=dig(c);return c.length==11?c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4'):c};
+const fmtCns=c=>{c=dig(c);return c.length==15?c.replace(/(\d{3})(\d{4})(\d{4})(\d{4})/,'$1 $2 $3 $4'):c};
+const fmtD=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d.split('-').reverse().join('/'):'';
+function idadeDe(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return'';const [y,m,dd]=d.split('-').map(Number),t=new Date();let a=t.getFullYear()-y;const mm=t.getMonth()+1-m;if(mm<0||(mm==0&&t.getDate()<dd))a--;if(a<2){const mo=(t.getFullYear()-y)*12+mm-(t.getDate()<dd?1:0);return mo+' m'}return a+' anos'}
+const iniciais=n=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().split(/\s+/).filter(w=>w&&!['DE','DA','DO','DAS','DOS','E'].includes(w)).map(w=>w[0]).join('').slice(0,6);
+const identFields=x=>{x=x||{};const f=(i,l,v,ex)=>`<label style="margin-top:8px">${l}</label><input id="${i}" value="${esc(v||'')}" ${ex||''}>`;
+ return f('id_nome','Nome completo do paciente',x.nome,'autocomplete="off" maxlength="80"')+f('id_nasc','Data de nascimento',x.nasc,'type="date"')+f('id_cpf','CPF (opcional)',fmtCpf(x.cpf),'inputmode="numeric" maxlength="14" placeholder="000.000.000-00" oninput="this.value=fmtCpf(this.value)"')+f('id_cns','CNS — Cartão Nacional de Saúde (opcional)',fmtCns(x.cns),'inputmode="numeric" maxlength="18" placeholder="000 0000 0000 0000" oninput="this.value=fmtCns(this.value)"')};
+const readIdent=()=>({nome:$('id_nome').value.trim().replace(/\s+/g,' '),nasc:$('id_nasc').value,cpf:dig($('id_cpf').value),cns:dig($('id_cns').value)});
+function checkIdent(x){if(x.nome.split(' ').filter(w=>w.length>=2).length<2)return'Informe o nome completo do paciente.';
+ if(x.nasc){const d=new Date(x.nasc+'T12:00:00');if(isNaN(d)||d>new Date()||d.getFullYear()<1900)return'Data de nascimento inválida.'}
+ if(x.cpf&&!cpfOk(x.cpf))return'CPF inválido. Confira os números.';if(x.cns&&!cnsOk(x.cns))return'CNS inválido. Confira os 15 números.';return''}
+function addP(){modal('#0b5cab','Novo paciente',`${identFields()}<div class="grid" style="margin-top:8px"><div><label>Leito</label><input id="nl" maxlength="10"></div><div><label>Setor</label><select id="ns">${SETORES.map(s=>`<option>${s}</option>`).join('')}</select></div></div><p class="mu" style="margin:8px 0 0">Na lista, o app mostra só as iniciais, o leito e o setor. Nome, nascimento, CPF e CNS aparecem apenas dentro do paciente.</p><p id="id_m" style="color:var(--r);margin:6px 0 0"></p><div class="row" style="margin-top:8px"><button class="sp" onclick="cl()">Cancelar</button><button class="p sp" onclick="sv()">Salvar</button></div>`)}
+function sv(){const x=readIdent(),l=$('nl').value.trim().replace(/[^A-Za-z0-9 ._-]/g,'').slice(0,10),s=$('ns').value,er=checkIdent(x)||(l?'':'Informe o leito.');
+ if(er){$('id_m').textContent=er;return}
+ const ini=iniciais(x.nome),pid='p'+rid().slice(1);IDC[pid]=x;cl();enq({op:'addP',fn:'addPatient',pid,a:{ini,leito:l,setor:s},args:[ini,l,s,pid,x]})}
+function showIdent(p){const b=$('idbox');if(!b)return;
+ const draw=x=>{const bb=$('idbox');if(!bb)return;bb.innerHTML=x&&x.nome?`<b style="font-size:16px">${esc(x.nome)}</b><div class="mu">Nasc.: ${x.nasc?fmtD(x.nasc)+' ('+idadeDe(x.nasc)+')':'—'} · CPF: ${x.cpf?fmtCpf(x.cpf):'—'} · CNS: ${x.cns?fmtCns(x.cns):'—'}</div><button style="margin-top:6px" onclick="editI()">Editar identificação</button>`:`<span class="mu">Identificação não cadastrada.</span> <button onclick="editI()">Cadastrar</button>`};
+ if(IDC[p.id]){draw(IDC[p.id]);return}
+ if(p.pend){b.innerHTML='<span class="mu">Identificação em envio…</span>';return}
+ b.innerHTML='<span class="mu">Carregando identificação…</span>';
+ api('getIdent',[p.id]).then(x=>{IDC[p.id]=x;draw(x)}).catch(e=>{const bb=$('idbox');if(bb)bb.innerHTML='<span class="mu">Identificação disponível só com internet (não fica guardada no aparelho).</span>'})}
+function editI(){const p=pt(),x=IDC[p.id]||{};modal('#0b5cab','Identificação do paciente',`${identFields(x)}<p id="id_m" style="color:var(--r);margin:8px 0 0"></p><div class="row" style="margin-top:8px"><button class="sp" onclick="cl()">Cancelar</button><button class="p sp" onclick="saveI()">Salvar</button></div>`)}
+function saveI(){const p=pt(),x=readIdent(),er=checkIdent(x);if(er){$('id_m').textContent=er;return}IDC[p.id]=x;const pid=p.id;cl();enq({op:'editI',fn:'editarIdent',pid,a:{ini:iniciais(x.nome)},args:[pid,x]})}
+function idBlock(pid){const x=IDC[pid];if(!x||!x.nome)return'<div style="border:1px dashed #666;height:58px;margin-bottom:8px;padding:4px;font-size:10px">Etiqueta do paciente / nº do prontuário</div>';
+ const p=S.p.find(q=>q.id==pid)||{};return`<div style="border:1px solid #000;padding:4px 6px;margin-bottom:8px;font-size:11px"><b>Paciente:</b> ${esc(x.nome)} · <b>Nasc.:</b> ${x.nasc?fmtD(x.nasc)+' ('+idadeDe(x.nasc)+')':'—'} · <b>CPF:</b> ${x.cpf?fmtCpf(x.cpf):'—'} · <b>CNS:</b> ${x.cns?fmtCns(x.cns):'—'} · <b>Leito:</b> ${esc(p.leito||'')}</div>`}
 function cleanIni(s){return String(s||'').trim().toUpperCase().replace(/[^A-Z0-9ÀÁÂÃÇÉÊÍÓÔÕÚ. -]/g,'').slice(0,5)}
-function sv(){const i=cleanIni($('ni').value),l=$('nl').value.trim().replace(/[^A-Za-z0-9 ._-]/g,'').slice(0,10),s=$('ns').value;if(!i||!l){msg('Preencha as iniciais e o leito.','#c98f00');return}
- const pid='p'+rid().slice(1);cl();enq({op:'addP',fn:'addPatient',pid,a:{ini:i,leito:l,setor:s},args:[i,l,s,pid]})}
 function chS(s){enq({op:'setS',fn:'setSetor',pid:V.id,a:{setor:s},args:[V.id,s]})}
 function del(){const mo=$('mo').value,ds=$('dst').value.trim(),pid=V.id;cl();V.v='home';enq({op:'delP',fn:'removePatient',pid,args:[pid,mo,ds]})}
 function regB(){const p=pt(),g=a=>a.reduce((s,[i])=>s+(n('b_'+i)||0),0),itens=[];
@@ -229,7 +281,7 @@ function sheet(){const sel=+$('pt_t').value,st=$('pt_s').value,pid=$('pt_p').val
  const hd=(t,w)=>`<div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:8px"><img src="${LOGO}" alt="HOSPESC"><div><b style="font-size:15px">${t}</b><br>Período: ${fmt(w.s0)} a ${fmt(w.e0)}<br>Setor: ${stl} · Impresso em ${new Date().toLocaleString('pt-BR')}</div></div>`;
  const sg2=v=>(v>0?'+':'')+v,e_=v=>v==null?'':v,hh=x=>sel==3?new Date(x.ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):x.h;
  const part=(i,k)=>{const w=win(i);
-  return`<div style="margin-bottom:6px">`+hd('Balanço hídrico + NEWS2 — '+(i==3?'':'Plantão ')+w.tn,w)+(pid?'<div style="border:1px dashed #666;height:58px;margin-bottom:8px;padding:4px;font-size:10px">Etiqueta do paciente / nº do prontuário</div>':'')+
+  return`<div style="margin-bottom:6px">`+hd('Balanço hídrico + NEWS2 — '+(i==3?'':'Plantão ')+w.tn,w)+(pid?idBlock(pid):'')+
   (L.map(p=>{const {v,bl,O,I,E,D}=stat(p,w);
    return`<div class="pp"><b>${p.ini} · Leito ${p.leito} · ${p.setor}</b>`+
    (v.length?`<table style="width:100%;border-collapse:collapse"><tr><th>Hora</th><th>T</th><th>FR</th><th>FC</th><th>PA</th><th>PAM</th><th>SpO₂</th><th>HGT</th><th>NEWS2</th><th>Rubrica</th><th>Reg. profissional</th></tr>${v.map(x=>`<tr><td>${hh(x)}${x.ed?'*':''}</td><td>${e_(x.t)}</td><td>${e_(x.fr)}</td><td>${e_(x.fc)}</td><td>${x.pas==null&&x.pad==null?'':e_(x.pas)+'/'+e_(x.pad)}</td><td>${e_(x.pam)}</td><td>${e_(x.sp)}</td><td>${e_(x.hgt)}</td><td>${e_(x.tot)}</td><td>${x.rub||''}</td><td>${(x.por||'').split(' · ')[1]||''}</td></tr>`).join('')}</table>`:'<div>Sem sinais vitais no plantão.</div>')+
@@ -240,7 +292,7 @@ function sheet(){const sel=+$('pt_t').value,st=$('pt_s').value,pid=$('pt_p').val
   return`<div style="margin-top:8px">`+hd('Resumo 24 h — Diurno + Noturno (balanço hídrico)',w)+`<table style="width:100%;border-collapse:collapse"><tr><th rowspan="2">Paciente · Leito</th><th colspan="3">Diurno 07–19</th><th colspan="3">Noturno 19–07</th><th colspan="4">Total 24 h</th></tr><tr><th>Inf.</th><th>Elim.</th><th>Bal.</th><th>Inf.</th><th>Elim.</th><th>Bal.</th><th>Inf.</th><th>Elim.</th><th>Diurese</th><th>Balanço</th></tr>${rows||'<tr><td colspan="11">Nenhum paciente.</td></tr>'}<tr style="font-weight:700"><td style="text-align:left">Total</td><td>${T.dI}</td><td>${T.dE}</td><td>${sg2(T.dI-T.dE)}</td><td>${T.nI}</td><td>${T.nE}</td><td>${sg2(T.nI-T.nE)}</td><td>${T.I}</td><td>${T.E}</td><td>${T.D}</td><td>${sg2(T.I-T.E)}</td></tr></table><p style="font-size:10px">Valores em mL. Balanço = infundido − eliminado.</p>`+sg+`</div>`};
  return sel==2?part(0,0)+part(1,1)+resumo():part(sel,0)}
 
-function doPrint(){const sel=+$('pt_t').value,port=!!$('pt_p').value||sel>=2,h=sheet();cl();
+async function doPrint(){const pid0=$('pt_p').value;if(pid0&&!IDC[pid0]&&canNet()){try{IDC[pid0]=await api('getIdent',[pid0])}catch(e){}}const sel=+$('pt_t').value,port=!!$('pt_p').value||sel>=2,h=sheet();cl();
  const pr=$('pr'),MIN=.62,W=Math.round((port?194:281)*3.7795),H=Math.round((port?281:194)*3.7795*.96);
  let st=document.getElementById('pgst');if(!st){st=document.createElement('style');st.id='pgst';document.head.appendChild(st)}
  st.textContent='@page{size:A4 '+(port?'portrait':'landscape')+';margin:8mm}';
@@ -251,5 +303,6 @@ function doPrint(){const sel=+$('pt_t').value,port=!!$('pt_p').value||sel>=2,h=s
  try{window.print()}catch(e){alert('Impressão indisponível neste navegador.')}
  if(big)msg('Há muitos pacientes para caber em 1 página legível. A folha foi reduzida ao mínimo (cerca de '+Math.round(z*100)+'%) e o restante segue na página seguinte. Para sair em 1 página, imprima por paciente ou por setor.','#c98f00')}
 async function svF(){const h=sheet();cl();try{const d=await claude.use('downloads');if(!d)throw 0;await d.save({filename:'turno-hospesc.html',data:`<!DOCTYPE html><meta charset="utf-8"><title>Turno HOSPESC</title><style>body{font:12px sans-serif;margin:16px}img{height:44px}td,th{border:1px solid #999;padding:2px 4px;font-size:11px}.pp{margin-bottom:12px;break-inside:avoid}</style><button onclick="print()" style="margin-bottom:10px;padding:8px 14px">🖨 Imprimir</button><style media="print">button{display:none}</style>${h}<script>setTimeout(()=>print(),500)<\/script>`})}catch(e){alert('Salvar arquivo indisponível aqui. Tente “Imprimir”.')}}
-rebuild(1);load();pump();
+rebuild(1);tick();pump();
+if(typeof navigator!=='undefined'){if(navigator.connection&&navigator.connection.addEventListener)navigator.connection.addEventListener('change',()=>{pump();tick()});if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script></body></html>
