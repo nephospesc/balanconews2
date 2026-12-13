@@ -42,9 +42,9 @@ const SETORES=['SALA VERMELHA PS','SALA AMARELA PS','ESTABILIZAÇÃO PS','POLTRO
 const TURNOS=[['Diurno (07–19)',7,19],['Noturno (19–07)',19,7]];
 let S={p:[]},SRV=[],V={v:'home',id:null,f:'Todos'},PEND=0,MODE='conectando…',LOADING=0,SENDING=0,LASTH='',RT=0;
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
-let WIFI=lsGet('wifi')!=='0',VER='',NEWV='';
+let WIFI=lsGet('wifi2')==='1',VER='',NEWV='';
 function canNet(){if(!WIFI)return true;const c=typeof navigator!=='undefined'&&navigator.connection;return !(c&&c.type==='cellular')}
-function setWifi(v){WIFI=v;lsSet('wifi',v?'1':'0');pump();tick()}
+function setWifi(v){WIFI=v;lsSet('wifi2',v?'1':'0');pump();tick()}
 const jp=(k,d)=>{try{return JSON.parse(lsGet(k)||d)}catch(e){return JSON.parse(d)}};
 let Q=jp('fila','[]'),DR=jp('rasc','{}');SRV=jp('cache','[]');let TOK=lsGet('tok')||'',USR=jp('usr','null');
 const saveQ=()=>lsSet('fila',JSON.stringify(Q)),saveDR=()=>lsSet('rasc',JSON.stringify(DR));
@@ -133,7 +133,7 @@ function home(a){$('ttl').innerHTML=`Balanço hídrico + NEWS2<small>HOSPESC · 
  const L=S.p.filter(p=>V.f=='Todos'||p.setor==V.f);
  a.innerHTML=`<div class="row mu" style="margin-bottom:8px"><span class="sp">👤 ${esc(USR?USR.nome:'')} · ${esc(USR?USR.registro:'')}</span>${USR&&USR.perfil=='admin'?'<button onclick="adm()">Usuários</button><button onclick="aud()">Auditoria</button>':''}<button onclick="minhaSenha()">Senha</button><button onclick="logout()">Sair</button></div><div class="row" style="margin-bottom:10px"><select onchange="V.f=this.value;R()" style="flex:1">${['Todos',...SETORES].map(s=>`<option ${s==V.f?'selected':''}>${s}</option>`).join('')}</select><button class="p" onclick="addP()">+ Paciente</button><button onclick="prt()">🖨 Turno</button></div>`+
  (L.length?L.map(p=>`<div class="card pt" onclick="go('pt','${p.id}')"><div class="sp"><div class="ini">${p.ini}</div><div class="mu">Leito ${p.leito} · ${p.setor}</div></div>${badge(p)}</div>`).join(''):'<p class="mu">Nenhum paciente neste setor. Toque em “+ Paciente”.</p>')+
- `<p class="mu">${SH?'Dados compartilhados com a equipe convidada. ':'Dados só neste aparelho. '}Use apenas iniciais. Não substitui o julgamento clínico nem o prontuário. (versão 11/12-m)</p><label class="mu" style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" ${WIFI?'checked':''} onchange="setWifi(this.checked)"> Usar apenas Wi-Fi (quando o aparelho informar o tipo de rede)</label>`}
+ `<p class="mu">${SH?'Dados compartilhados com a equipe convidada. ':'Dados só neste aparelho. '}Use apenas iniciais. Não substitui o julgamento clínico nem o prontuário. (versão 11/12-n)</p><label class="mu" style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" ${WIFI?'checked':''} onchange="setWifi(this.checked)"> Economizar dados: usar apenas Wi-Fi (desmarcado = usa Wi-Fi e dados móveis)</label>`}
 function modal(c,t,h){const d=document.createElement('div');d.className='ov';d.id='ov';d.innerHTML=`<div class="md"><div class="h" style="background:${c}">${t}</div><div class="c">${h}</div></div>`;document.body.appendChild(d)}
 function cl(){const o=$('ov');if(o)o.remove();if(PEND){PEND=0;R()}}
 function detail(a){const p=pt();XT=(DR[p.id]||{}).XT||{E:[],S:[]};$('ttl').innerHTML=`${p.ini} · Leito ${p.leito}<small>${p.setor} · ● ${st()}</small>`;
