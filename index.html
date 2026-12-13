@@ -67,7 +67,7 @@ function clearDraft(pid,test){const d=DR[pid];if(!d)return;Object.keys(d).forEac
 async function api(fn,args){if(!canNet()){const x=new Error('aguardando Wi-Fi');x.net=1;x.wifi=1;throw x}const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),30000);
  try{let r;try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args,t:TOK}),signal:ac.signal})}catch(e){const x=new Error('sem conexão');x.net=1;throw x}
   let j;try{j=await r.json()}catch(e){const x=new Error('resposta inválida do servidor');x.net=1;throw x}
-  if(!j.ok){const x=new Error(String(j.error||'Erro').replace(/^AUTH:\s*/,''));if(/^AUTH:/.test(j.error))x.auth=1;throw x}return j.data}finally{clearTimeout(tm)}}
+  if(!j.ok){const x=new Error(j.error==='Função inválida'?'O servidor (Apps Script) está desatualizado. Cole o novo Code.gs e publique uma nova versão da implantação.':String(j.error||'Erro').replace(/^AUTH:\s*/,''));if(/^AUTH:/.test(j.error))x.auth=1;throw x}return j.data}finally{clearTimeout(tm)}}
 /* fila de envio: tudo é salvo primeiro no aparelho e enviado em segundo plano, com nova tentativa automática */
 function enq(o){o.by=USR?USR.registro:'';Q.push(o);saveQ();rebuild(1);pump()}
 async function pump(){if(SENDING||!Q.length||!TOK)return;SENDING=1;
@@ -99,7 +99,7 @@ function load(){if(API.indexOf('COLE')==0){$('app').innerHTML='<div class="card"
  if(LOADING||SENDING)return;LOADING=1;
  api('getAll',[]).then(d=>{LOADING=0;if(NEWV){VER=NEWV;NEWV=''}SRV=d;lsSet('cache',JSON.stringify(d));MODE='sincronizado '+now();rebuild()}).catch(e=>{LOADING=0;if(e.auth){authLost();return}MODE=e.wifi?'aguardando Wi-Fi':'sem conexão';rebuild()})}
 function tick(){if(!TOK||LOADING||SENDING||Q.length)return;
- api('getVersao',[]).then(v=>{if(v!==VER){NEWV=v;load()}else{MODE='sincronizado '+now();rebuild()}}).catch(e=>{if(e.auth)authLost();else{MODE=e.wifi?'aguardando Wi-Fi':'sem conexão';rebuild()}})}
+ api('getVersao',[]).then(v=>{const pf=String(v).split('|')[1];if(pf&&USR&&USR.perfil!==pf){USR.perfil=pf;lsSet('usr',JSON.stringify(USR));rebuild(1)}if(v!==VER){NEWV=v;load()}else{MODE='sincronizado '+now();rebuild()}}).catch(e=>{if(e.auth)authLost();else{MODE=e.wifi?'aguardando Wi-Fi':'sem conexão';rebuild()}})}
 function soft(){const a=document.activeElement;if($('ov')||(a&&$('app').contains(a)&&/INPUT|SELECT/.test(a.tagName))){PEND=1;return}R()}
 document.addEventListener('focusout',()=>setTimeout(()=>{const a=document.activeElement;if(PEND&&!$('ov')&&!(a&&/INPUT|SELECT/.test(a.tagName))){PEND=0;R()}},50));
 setInterval(()=>{if(!document.hidden)tick()},30000);
@@ -133,7 +133,7 @@ function home(a){$('ttl').innerHTML=`Balanço hídrico + NEWS2<small>HOSPESC · 
  const L=S.p.filter(p=>V.f=='Todos'||p.setor==V.f);
  a.innerHTML=`<div class="row mu" style="margin-bottom:8px"><span class="sp">👤 ${esc(USR?USR.nome:'')} · ${esc(USR?USR.registro:'')}</span>${USR&&USR.perfil=='admin'?'<button onclick="adm()">Usuários</button><button onclick="aud()">Auditoria</button>':''}<button onclick="minhaSenha()">Senha</button><button onclick="logout()">Sair</button></div><div class="row" style="margin-bottom:10px"><select onchange="V.f=this.value;R()" style="flex:1">${['Todos',...SETORES].map(s=>`<option ${s==V.f?'selected':''}>${s}</option>`).join('')}</select><button class="p" onclick="addP()">+ Paciente</button><button onclick="prt()">🖨 Turno</button></div>`+
  (L.length?L.map(p=>`<div class="card pt" onclick="go('pt','${p.id}')"><div class="sp"><div class="ini">${p.ini}</div><div class="mu">Leito ${p.leito} · ${p.setor}</div></div>${badge(p)}</div>`).join(''):'<p class="mu">Nenhum paciente neste setor. Toque em “+ Paciente”.</p>')+
- `<p class="mu">${SH?'Dados compartilhados com a equipe convidada. ':'Dados só neste aparelho. '}Use apenas iniciais. Não substitui o julgamento clínico nem o prontuário. (versão 10/12-k)</p><label class="mu" style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" ${WIFI?'checked':''} onchange="setWifi(this.checked)"> Usar apenas Wi-Fi (quando o aparelho informar o tipo de rede)</label>`}
+ `<p class="mu">${SH?'Dados compartilhados com a equipe convidada. ':'Dados só neste aparelho. '}Use apenas iniciais. Não substitui o julgamento clínico nem o prontuário. (versão 10/12-l)</p><label class="mu" style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" ${WIFI?'checked':''} onchange="setWifi(this.checked)"> Usar apenas Wi-Fi (quando o aparelho informar o tipo de rede)</label>`}
 function modal(c,t,h){const d=document.createElement('div');d.className='ov';d.id='ov';d.innerHTML=`<div class="md"><div class="h" style="background:${c}">${t}</div><div class="c">${h}</div></div>`;document.body.appendChild(d)}
 function cl(){const o=$('ov');if(o)o.remove();if(PEND){PEND=0;R()}}
 function detail(a){const p=pt();XT=(DR[p.id]||{}).XT||{E:[],S:[]};$('ttl').innerHTML=`${p.ini} · Leito ${p.leito}<small>${p.setor} · ● ${st()}</small>`;
